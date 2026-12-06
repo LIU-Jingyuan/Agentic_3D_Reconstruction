@@ -1,0 +1,11 @@
+**/__pycache__
+*idea/*
+*.npy
+*.npz
+*.dae
+runs/*
+datasets/*
+checkpoints/*
+**/__pycache__
+*idea/*
+*Zone.Identifier
