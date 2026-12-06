@@ -5,13 +5,14 @@ from utils.image import get_image_base64
 
 class baseAgent():
     def __init__(self):
-        self.client = OpenAI(api_key=os.environ.get('DEEPSEEK_API_KEY'), base_url="https://api.deepseek.com")
+        self.client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+        self.model = "gpt-6-astra"
 
     def QA(self, messages):
         response = self.client.responses.create(
-            model="deepseek-flash",
+            model=self.model,
             input=messages,
-            extra_body={"thinking": {"type": "enabled"}},
+            reasoning={"effort": "high"},
         )
         return response.output_text
 
@@ -19,7 +20,7 @@ class baseAgent():
         base64_img = get_image_base64(image_path)
 
         response = self.client.responses.create(
-            model="deepseek-flash",
+            model=self.model,
             input=[{
                 "role": "user",
                 "content": [

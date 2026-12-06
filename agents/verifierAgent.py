@@ -1,4 +1,4 @@
-from agent.baseAgent import baseAgent
+from agents.baseAgent import baseAgent
 from utils.image import get_image_base64
 
 class verifierAgent(baseAgent):
@@ -7,10 +7,7 @@ class verifierAgent(baseAgent):
 
         self.base64_img_target = get_image_base64(target_img_path)
 
-    def verify_scene(self, rendered_img_path, scene_code):
-        base64_img_rendered = get_image_base64(rendered_img_path)
-
-        prompt = """
+        self.prompt = """
         You review a Blender scene reconstructed from a reference image.
 
         Compare the TARGET image with the CURRENT RENDER.
@@ -34,9 +31,12 @@ class verifierAgent(baseAgent):
         Suggested edits:
         """
 
+    def verify_scene(self, rendered_img_path, scene_code):
+        base64_img_rendered = get_image_base64(rendered_img_path)
+
         response = self.client.responses.create(
-            model="deepseek-flash",
-            instructions=prompt,
+            model=self.model,
+            instructions=self.prompt,
             input=[
                 {
                     "role": "user",

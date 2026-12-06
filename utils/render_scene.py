@@ -26,7 +26,7 @@ scene.render.engine = "CYCLES"
 scene.cycles.samples = 32
 scene.cycles.seed = 0
 
-backend = os.environ.get("VIGA_DEVICE", "CPU")
+backend = os.environ.get("RENDER_DEVICE", "CPU")
 scene.cycles.device = "CPU"
 
 if backend != "CPU":
@@ -57,4 +57,9 @@ scene.view_settings.view_transform = "Standard"
 scene.render.filepath = str(render_path)
 
 bpy.ops.render.render(write_still=True)
-bpy.ops.wm.save_as_mainfile(filepath=str(render_path.parent / "scene.blend"))
+
+# Overwrite the scene without retaining .blend1 backup files.
+bpy.context.preferences.filepaths.save_version = 0
+bpy.ops.wm.save_as_mainfile(
+    filepath=str(render_path.parent / "scene.blend")
+)

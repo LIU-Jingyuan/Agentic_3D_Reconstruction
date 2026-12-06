@@ -1,41 +1,33 @@
-# VIGA_agentic_3D
+# Agentic 3D Reconstruction
 
 This repo aims to build an agentic 3D scene reconstruction workflow.
-The main reference is *[VIGA](https://github.com/Fugtemypt123/VIGA)*.
-
+The main reference is *[VIGA](https://github.com/Fugtemypt123/VIGA)*.\
+<img src="imgs/cornell_box.gif" alt="pipeline" width="600"/>
 
 ### Environment
-The repo is developed on Ubuntu 20.04 Python 3.10 with an RTX 3060 GPU.
-For budget concern I used codex with Deepseek API.
+The repo is developed with Python 3.10 on Ubuntu 20.04 with an RTX 3060 GPU.\
+The repo uses Blender as renderer and OpenAI API; add them to environment variable.
 ```
-sudo npm install -g @openai/codex@latest
-pip install openai
+pip install openai pillow
 ```
-Follow the *[Deepseek tutorial](https://api-docs.deepseek.com/zh-cn/quick_start/agent_integrations/codex/)*
-create ~/.codex/models.json and ~/.codex/config.toml to switch the API into Deepseek.\
-In addition, need to set DEEPSEEK_API_KEY to environment variable.\
-In ~/.bashrc (if using IDE also need in ~/.profile):
-```
-export DEEPSEEK_API_KEY="[API KEY]"  <-- replace with the actual key
-```
-then source ~/.bashrc (source ~/.profile)
 
-
-### Mental model
-<img src="imgs/pipeline.png" alt="pipeline" width="800"/>
+To run the project with default image:
+```
+python main.py
+```
 
 
 ### Project structure
+<img src="imgs/pipeline.png" alt="pipeline" width="800"/>
+
 ```
 <root>/
-├── main.py                 # agent coordination
-├── agent/
+├── main.py                 # agents coordination
+├── agents/
 │   ├── baseAgent.py
 │   ├── generatorAgent.py
 │   └── verifierAgent.py
-├── blender/
-│   ├── scene_code.py       # generated and updated by generatorAgent
-│   └── render_scene.py     # wrapper for rendering scene into image
-└── utils/
-    └── image.py            # image processing helper
+├── utils/
+│   ├── image.py            # image processing helper
+└── └── render_scene.py     # wrapper for rendering scene into image
 ```
