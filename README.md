@@ -27,6 +27,9 @@ python main.py
 │   ├── baseAgent.py
 │   ├── generatorAgent.py
 │   └── verifierAgent.py
+├── skills/
+│   └── camera-matching/
+│       └── SKILL.md        # camera guidance loaded on demand
 ├── utils/
 │   ├── image.py            # image processing helper
 └── └── render_scene.py     # wrapper for rendering scene into image

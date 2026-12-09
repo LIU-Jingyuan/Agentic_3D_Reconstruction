@@ -14,6 +14,9 @@ class generatorAgent(baseAgent):
         self.base64_img_target = get_image_base64(target_img_path)
 
         self.project_root = Path(__file__).resolve().parents[1]
+        self.skill_paths = {
+            "camera-matching": self.project_root / "skills" / "camera-matching" / "SKILL.md",
+        }
         self.blender = blender
         self.output_dir = (
                 self.project_root
@@ -26,6 +29,11 @@ class generatorAgent(baseAgent):
         self.prompt = """
         Reconstruct the visible scene in the supplied target image.
         Begin with a coarse reconstruction using simple mesh primitives.
+
+        Use read_skill to load relevant guidance before writing scene code.
+        The available skills are described in that tool.
+        Read a skill once; its instructions remain in the conversation.
+        After reading a skill, continue with execute_and_render.
 
         Submit each complete scene program through execute_and_render.
         Request exactly one tool call per response.
@@ -48,7 +56,7 @@ class generatorAgent(baseAgent):
 
         Pass the complete program in the code argument without Markdown fences.
 
-        When you finish, return a short text summary.
+        Return plain text only when you finish, as a short summary.
         Describe any remaining visual mismatches.
         """
 
@@ -68,6 +76,27 @@ class generatorAgent(baseAgent):
                     },
                 },
                 "required": ["code"],
+                "additionalProperties": False,
+            },
+        }, {
+            "type": "function",
+            "name": "read_skill",
+            "description": (
+                "Read a skill's instructions before applying them. "
+                "Available skill: camera-matching - use when choosing the "
+                "initial camera or correcting framing and perspective "
+                "from the target image and verifier feedback."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "enum": list(self.skill_paths),
+                        "description": "The skill to read.",
+                    },
+                },
+                "required": ["name"],
                 "additionalProperties": False,
             },
         }]
@@ -170,87 +199,120 @@ class generatorAgent(baseAgent):
                 "content": feedback,
             })
 
-        response = self.client.responses.create(
-            model=self.model,
-            instructions=self.prompt,
-            input=self.history,
-            tools=self.tools,
-            tool_choice="auto",
-        )
-
-        if response.status != "completed":
-            raise RuntimeError(
-                f"Generator response did not complete: {response.status}"
+        # Skill reads continue here; only a rendered candidate goes to the verifier.
+        for _ in range(5):
+            response = self.client.responses.create(
+                model=self.model,
+                instructions=self.prompt,
+                input=self.history,
+                tools=self.tools,
+                tool_choice="auto",
             )
 
-        self.history.extend(response.output)
+            if response.status != "completed":
+                raise RuntimeError(
+                    f"Generator response did not complete: {response.status}"
+                )
 
-        calls = [
-            item for item in response.output
-            if item.type == "function_call"
-        ]
+            self.history.extend(response.output)
 
-        if not calls:
-            message = response.output_text.strip()
-            if not message:
-                raise RuntimeError("Generator returned no action or message.")
+            calls = [
+                item for item in response.output
+                if item.type == "function_call"
+            ]
 
-            return {"status": "done", "message": message}
+            if not calls:
+                message = response.output_text.strip()
+                if not message:
+                    raise RuntimeError("Generator returned no action or message.")
 
-        # Verification must happen between successive render attempts.
-        if len(calls) > 1:
-            result = {
-                "status": "retry",
-                "feedback": (
-                    "Request exactly one execute_and_render call per response. "
-                    "None of these calls were executed."
-                ),
+                return {"status": "done", "message": message}
+
+            # Verification must happen between successive render attempts.
+            if len(calls) > 1:
+                result = {
+                    "status": "retry",
+                    "feedback": (
+                        "Request exactly one tool call per response. "
+                        "None of these calls were executed."
+                    ),
+                }
+
+                for call in calls:
+                    self.history.append({
+                        "type": "function_call_output",
+                        "call_id": call.call_id,
+                        "output": json.dumps(result),
+                    })
+
+                return result
+
+            call = calls[0]
+
+            try:
+                arguments = json.loads(call.arguments)
+                if not isinstance(arguments, dict):
+                    raise ValueError("Tool arguments must be an object.")
+
+                if call.name == "read_skill":
+                    if set(arguments) != {"name"}:
+                        raise ValueError("Expected an object containing only 'name'.")
+
+                    name = arguments["name"]
+                    if not isinstance(name, str) or name not in self.skill_paths:
+                        raise ValueError("Unknown skill name. Use a listed skill.")
+
+                    attempt = {
+                        "status": "skill_loaded",
+                        "name": name,
+                        "instructions": self.skill_paths[name].read_text(encoding="utf-8"),
+                    }
+                    print(f"Loaded skill: {name}", flush=True)
+
+                elif call.name == "execute_and_render":
+                    if set(arguments) != {"code"}:
+                        raise ValueError("Expected an object containing only 'code'.")
+
+                    code = arguments["code"]
+                    if not isinstance(code, str) or not code.strip():
+                        raise ValueError("'code' must be a nonempty string.")
+
+                    attempt = self.execute_and_render(code)
+
+                else:
+                    raise ValueError(f"Unknown tool: {call.name}")
+
+            except (ValueError, TypeError, OSError, subprocess.SubprocessError) as exc:
+                attempt = {
+                    "status": "retry",
+                    "feedback": f"{type(exc).__name__}: {exc}",
+                }
+
+            # The complete code is already recorded in the model's tool call.
+            tool_output = {
+                key: value
+                for key, value in attempt.items()
+                if key != "code"
             }
 
-            for call in calls:
-                self.history.append({
-                    "type": "function_call_output",
-                    "call_id": call.call_id,
-                    "output": json.dumps(result),
-                })
+            self.history.append({
+                "type": "function_call_output",
+                "call_id": call.call_id,
+                "output": json.dumps(tool_output),
+            })
 
-            return result
+            if call.name == "read_skill":
+                continue
 
-        call = calls[0]
+            return attempt
 
-        try:
-            if call.name != "execute_and_render":
-                raise ValueError(f"Unknown tool: {call.name}")
-
-            arguments = json.loads(call.arguments)
-
-            if not isinstance(arguments, dict) or set(arguments) != {"code"}:
-                raise ValueError("Expected an object containing only 'code'.")
-
-            code = arguments["code"]
-            if not isinstance(code, str) or not code.strip():
-                raise ValueError("'code' must be a nonempty string.")
-
-            attempt = self.execute_and_render(code)
-
-        except (ValueError, TypeError, OSError, subprocess.SubprocessError) as exc:
-            attempt = {
-                "status": "retry",
-                "feedback": f"{type(exc).__name__}: {exc}",
-            }
-
-        # The complete code is already recorded in the model's tool call.
-        tool_output = {
-            key: value
-            for key, value in attempt.items()
-            if key != "code"
-        }
-
+        limit_feedback = (
+            "Reached the limit of 5 tool turns without a render. "
+            "Call execute_and_render next, or return a final summary if finished."
+        )
         self.history.append({
-            "type": "function_call_output",
-            "call_id": call.call_id,
-            "output": json.dumps(tool_output),
+            "role": "user",
+            "content": limit_feedback,
         })
-
-        return attempt
+        return {"status": "retry", "feedback": limit_feedback}
 
